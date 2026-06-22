@@ -1,0 +1,2340 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1.0">
+  <title>Madriguera — Team Gantt Chart</title>
+  <script src="https://cdn.jsdelivr.net/npm/html2canvas@1.4.1/dist/html2canvas.min.js"></script>
+  <script src="https://cdn.jsdelivr.net/npm/jspdf@2.5.1/dist/jspdf.umd.min.js"></script>
+  <link rel="stylesheet" href="https://cdn.jsdelivr.net/npm/@tabler/icons-webfont@2.47.0/tabler-icons.min.css">
+  <style>
+    :root {
+      --bg-page: #FAFAF7;
+      --bg-card: #FFFFFF;
+      --bg-lane: #F1EFE8;
+      --text-primary: #2C2C2A;
+      --text-secondary: #5F5E5A;
+      --text-tertiary: #888780;
+      --border: rgba(0,0,0,0.10);
+      --color-info: #185FA5;
+      --color-warning: #854F0B;
+
+      /* Client ramps */
+      --c-purple: #7F77DD;
+      --c-purple-dark: #534AB7;
+      --c-teal: #1D9E75;
+      --c-coral: #D85A30;
+      --c-amber: #BA7517;
+      --c-pink: #D4537E;
+      --c-gray: #888780;
+
+      /* Phase colors (per-client view) */
+      --ph-concept:  #4A90D9;
+      --ph-revision: #E07B2A;
+      --ph-modeling: #7F77DD;
+      --ph-delivery: #C0392B;
+      --ph-other:    #888780;
+
+      /* Layout */
+      --col-left: 230px;
+      --col-rev:  52px;
+      --row-task:  30px;
+      --row-phase: 24px;
+      --row-head:  34px;
+    }
+
+    *, *::before, *::after { box-sizing: border-box; margin: 0; padding: 0; }
+
+    body {
+      font-family: system-ui, -apple-system, "Segoe UI", sans-serif;
+      background: var(--bg-page);
+      color: var(--text-primary);
+      font-size: 13px;
+      line-height: 1.4;
+    }
+
+    .sr-only {
+      position: absolute; width: 1px; height: 1px;
+      padding: 0; margin: -1px; overflow: hidden;
+      clip: rect(0,0,0,0); white-space: nowrap; border: 0;
+    }
+
+    /* ── APP SHELL ─────────────────────────── */
+    #app { display: flex; flex-direction: column; min-height: 100vh; }
+
+    /* ── TOP BAR ───────────────────────────── */
+    .topbar {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      padding: 14px 24px 0;
+      gap: 16px;
+    }
+    .topbar-left .eyebrow {
+      font-size: 10px; color: var(--text-tertiary);
+      letter-spacing: 0.08em; text-transform: uppercase; margin-bottom: 3px;
+    }
+    .topbar-left h2 { font-size: 15px; font-weight: 500; }
+    .topbar-right {
+      display: flex; align-items: center; gap: 8px; flex-shrink: 0;
+    }
+    .export-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 5px 10px;
+      border: 0.5px solid var(--border);
+      border-radius: 4px;
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      font-size: 11px; cursor: pointer;
+      transition: background 0.12s;
+      white-space: nowrap;
+    }
+    .export-btn:hover { background: var(--bg-lane); color: var(--text-primary); }
+    .export-btn i { font-size: 13px; }
+
+    /* Primary save action */
+    .save-btn {
+      display: inline-flex; align-items: center; gap: 5px;
+      padding: 5px 12px;
+      border: 0.5px solid var(--text-primary);
+      border-radius: 4px;
+      background: var(--text-primary);
+      color: #fff;
+      font-size: 11px; cursor: pointer;
+      transition: opacity 0.12s;
+      white-space: nowrap;
+    }
+    .save-btn:hover { opacity: 0.85; }
+    .save-btn i { font-size: 13px; }
+
+    /* ── MEMORY INDICATOR ──────────────────── */
+    .mem-chip {
+      display: inline-flex; align-items: center; gap: 6px;
+      padding: 5px 9px;
+      border: 0.5px solid var(--border);
+      border-radius: 4px;
+      background: var(--bg-card);
+      color: var(--text-secondary);
+      font-size: 11px; white-space: nowrap;
+      user-select: none;
+    }
+    .mem-dot {
+      width: 7px; height: 7px; border-radius: 50%;
+      background: var(--c-teal); flex-shrink: 0;
+    }
+    .mem-chip.saving .mem-dot { background: var(--c-amber); }
+    .mem-chip.off { color: var(--text-tertiary); }
+    .mem-chip.off .mem-dot { background: var(--text-tertiary); }
+    .share-wrap { position: relative; }
+    .share-menu {
+      display: none; position: absolute;
+      top: calc(100% + 4px); right: 0;
+      background: var(--bg-card); border: 0.5px solid var(--border);
+      border-radius: 6px; min-width: 180px; z-index: 200; overflow: hidden;
+    }
+    .share-menu.open { display: block; }
+    .share-menu-item {
+      display: flex; align-items: center; gap: 8px;
+      padding: 8px 12px; font-size: 11px; cursor: pointer;
+      color: var(--text-secondary);
+    }
+    .share-menu-item:hover { background: var(--bg-lane); }
+
+    /* ── TABS ──────────────────────────────── */
+    .tabs {
+      display: flex; align-items: flex-end;
+      padding: 10px 24px 0;
+      gap: 2px;
+      border-bottom: 0.5px solid var(--border);
+      margin-bottom: 14px;
+    }
+    .tab {
+      padding: 7px 14px;
+      border-radius: 5px 5px 0 0;
+      border: 0.5px solid transparent;
+      border-bottom: none;
+      font-size: 12px; cursor: pointer;
+      color: var(--text-secondary);
+      background: transparent;
+      transition: background 0.12s, color 0.12s;
+      position: relative; bottom: -0.5px;
+    }
+    .tab:hover { background: var(--bg-lane); color: var(--text-primary); }
+    .tab.active {
+      background: var(--bg-card);
+      color: var(--text-primary);
+      border-color: var(--border);
+      font-weight: 500;
+    }
+    .tab-add {
+      padding: 7px 10px;
+      font-size: 13px;
+      color: var(--text-tertiary);
+      cursor: pointer;
+    }
+    .tab-add:hover { color: var(--text-primary); }
+
+    /* ── PAGE CONTENT ──────────────────────── */
+    .page { display: none; padding: 0 24px 24px; }
+    .page.active { display: block; }
+
+    /* ── METRIC STRIP ──────────────────────── */
+    .metric-strip {
+      display: grid; gap: 12px; margin-bottom: 14px;
+    }
+    .metric-strip.cols4 { grid-template-columns: repeat(4,1fr); }
+    .metric-strip.cols3 { grid-template-columns: repeat(3,1fr); }
+    .metric-card {
+      background: var(--bg-card); border: 0.5px solid var(--border);
+      border-radius: 8px; padding: 12px 14px;
+    }
+    .metric-card .val { font-size: 20px; font-weight: 500; line-height: 1.2; }
+    .metric-card .lbl { font-size: 11px; color: var(--text-tertiary); margin-top: 2px; text-transform: uppercase; letter-spacing: 0.04em; }
+    .metric-card.warning .val { color: var(--color-warning); }
+    .metric-card.info .val { color: var(--color-info); }
+    .metric-card.urgent .val { color: #C0392B; }
+
+    /* ── FILTER BAR ────────────────────────── */
+    .filter-bar {
+      display: flex; align-items: center; gap: 8px;
+      padding: 7px 12px; margin-bottom: 12px;
+      background: var(--bg-card); border: 0.5px solid var(--border);
+      border-radius: 6px; flex-wrap: wrap;
+    }
+    .filter-label { font-size: 10px; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.06em; }
+    .filter-pill {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 3px 9px; border-radius: 3px;
+      border: 0.5px solid var(--border); background: var(--bg-page);
+      font-size: 11px; cursor: pointer; color: var(--text-secondary);
+      transition: background 0.1s; user-select: none;
+    }
+    .filter-pill.on { color: #fff; }
+    .filter-pill.on[data-v="active"]      { background: #C9A227; border-color: #C9A227; }
+    .filter-pill.on[data-v="not-started"] { background: #888780; border-color: #888780; }
+    .filter-pill.on[data-v="completed"]   { background: #2D8B57; border-color: #2D8B57; }
+    .filter-pill.on[data-v="revision"]    { background: #E5A544; border-color: #E5A544; }
+    .filter-search {
+      margin-left: auto; padding: 4px 9px;
+      border: 0.5px solid var(--border); border-radius: 3px;
+      background: var(--bg-page); font-size: 11px; font-family: inherit;
+      color: var(--text-primary); outline: none; width: 150px;
+    }
+    .filter-search:focus { border-color: var(--c-purple); }
+    .hidden-badge {
+      display: none; align-items: center; gap: 4px;
+      padding: 2px 7px; background: var(--bg-lane); border-radius: 3px;
+      font-size: 10px; color: var(--text-secondary);
+    }
+    .hidden-badge.show { display: inline-flex; }
+    .hidden-badge .clr { cursor: pointer; }
+
+    /* ── GANTT WRAP ────────────────────────── */
+    .gantt-wrap {
+      border: 0.5px solid var(--border); border-radius: 8px;
+      background: var(--bg-card); overflow: hidden; margin-bottom: 12px;
+    }
+    .gantt-scroll { overflow-x: auto; min-width: 0; }
+    .gantt-inner { display: flex; min-width: 1120px; }
+
+    /* Left task column */
+    .g-left {
+      flex-shrink: 0; background: var(--bg-card);
+      border-right: 0.5px solid var(--border);
+      position: sticky; left: 0; z-index: 10;
+    }
+    .g-left.with-rev { width: calc(var(--col-left) + var(--col-rev)); }
+    .g-left.no-rev   { width: var(--col-left); }
+
+    .g-left-header {
+      height: var(--row-head);
+      display: flex; align-items: center;
+      border-bottom: 0.5px solid var(--border);
+      background: var(--bg-card);
+    }
+    .g-left-header .th-name {
+      flex: 1; padding: 0 12px;
+      font-size: 10px; color: var(--text-tertiary);
+      text-transform: uppercase; letter-spacing: 0.06em;
+    }
+    .g-left-header .th-rev {
+      width: var(--col-rev); text-align: center;
+      font-size: 10px; color: var(--text-tertiary);
+      text-transform: uppercase; letter-spacing: 0.06em;
+      border-left: 0.5px solid var(--border);
+    }
+
+    /* Phase label */
+    .phase-left {
+      height: var(--row-phase);
+      display: flex; align-items: center;
+      padding: 0 12px;
+      font-size: 10px; color: var(--text-tertiary);
+      text-transform: uppercase; letter-spacing: 0.06em;
+      background: var(--bg-page);
+      border-bottom: 0.5px solid var(--border);
+    }
+    .phase-left .ph-dot {
+      width: 7px; height: 7px; border-radius: 1px;
+      margin-right: 6px; flex-shrink: 0;
+    }
+
+    /* Task row left */
+    .trow-left {
+      height: var(--row-task);
+      display: flex; align-items: center;
+      border-bottom: 0.5px solid var(--border);
+      cursor: pointer; transition: background 0.1s;
+    }
+    .trow-left:hover { background: #f5f4f0; }
+    .trow-left.sel { background: rgba(127,119,221,0.06); }
+    .trow-left.hid { display: none; }
+
+    .trow-name-cell {
+      flex: 1; display: flex; align-items: center;
+      padding: 0 0 0 12px; gap: 5px; min-width: 0;
+    }
+    .trow-prefix { color: var(--text-tertiary); font-size: 11px; flex-shrink: 0; }
+    .trow-name {
+      font-size: 12px; white-space: nowrap; overflow: hidden;
+      text-overflow: ellipsis; flex: 1;
+    }
+    .trow-name-input {
+      font-size: 12px; font-family: inherit;
+      border: 0.5px solid var(--c-purple); border-radius: 2px;
+      padding: 1px 4px; background: var(--bg-card); outline: none; flex: 1;
+    }
+    .days-badge {
+      flex-shrink: 0; font-size: 9px; font-weight: 500;
+      padding: 1px 5px; border-radius: 2px;
+      white-space: nowrap;
+    }
+    .days-badge.ok   { background: rgba(29,158,117,0.12); color: #0F6E56; }
+    .days-badge.warn { background: rgba(186,117,23,0.12); color: var(--color-warning); }
+    .days-badge.late { background: rgba(192,57,43,0.12);  color: #C0392B; }
+    .days-badge.done { background: var(--bg-lane); color: var(--text-tertiary); }
+    .days-badge.soon { background: rgba(24,95,165,0.10); color: var(--color-info); }
+
+    /* Revision cell */
+    .trow-rev-cell {
+      width: var(--col-rev); flex-shrink: 0;
+      display: flex; align-items: center; justify-content: center;
+      border-left: 0.5px solid var(--border);
+      height: 100%;
+    }
+    .rev-counter {
+      font-size: 10px; color: var(--text-secondary);
+      cursor: pointer; user-select: none;
+      padding: 2px 5px; border-radius: 3px;
+      transition: background 0.1s;
+    }
+    .rev-counter:hover { background: var(--bg-lane); }
+    .rev-counter.full { color: var(--color-warning); font-weight: 500; }
+    .rev-counter.over { color: #C0392B; font-weight: 500; }
+
+    /* ── TIMELINE (right) ──────────────────── */
+    .g-right { flex: 1; position: relative; overflow: hidden; }
+
+    .timeline-header {
+      height: var(--row-head);
+      display: flex; align-items: center;
+      border-bottom: 0.5px solid var(--border);
+      position: relative; background: var(--bg-card);
+    }
+    .col-label {
+      position: absolute; top: 0; height: 100%;
+      display: flex; align-items: center; justify-content: center;
+      font-size: 10px; color: var(--text-tertiary);
+      text-transform: uppercase; letter-spacing: 0.05em;
+      border-right: 0.5px solid var(--border);
+      pointer-events: none;
+    }
+    .ms-diamond {
+      position: absolute; width: 9px; height: 9px;
+      background: #2C2C2A; transform: rotate(45deg);
+      z-index: 2; cursor: pointer; bottom: 4px;
+      transition: transform 0.1s;
+    }
+    .ms-diamond:hover { transform: rotate(45deg) scale(1.35); }
+
+    /* Phase + task rows right */
+    .phase-right {
+      height: var(--row-phase); position: relative;
+      border-bottom: 0.5px solid var(--border);
+      background: var(--bg-page);
+    }
+    .trow-right {
+      height: var(--row-task); position: relative;
+      border-bottom: 0.5px solid var(--border);
+    }
+    .trow-right.hid { display: none; }
+
+    .grid-line {
+      position: absolute; top: 0; height: 100%;
+      width: 0.5px; background: var(--border);
+      pointer-events: none; z-index: 0;
+    }
+
+    /* Today marker */
+    .today-line {
+      position: absolute; top: 0;
+      width: 1px; border-left: 1px dashed var(--color-info);
+      pointer-events: none; z-index: 3;
+    }
+    .today-tag {
+      position: absolute; top: 2px;
+      transform: translateX(-50%);
+      background: var(--bg-card); border: 0.5px solid var(--color-info);
+      border-radius: 3px; padding: 1px 5px;
+      font-size: 9px; color: var(--color-info);
+      white-space: nowrap; z-index: 4;
+    }
+
+    /* Bars */
+    .bar {
+      position: absolute; top: 5px;
+      height: calc(var(--row-task) - 10px);
+      border-radius: 3px; cursor: grab;
+      z-index: 1; overflow: visible;
+      user-select: none; transition: opacity 0.1s;
+    }
+    .bar:active { cursor: grabbing; }
+    .bar-inner {
+      position: absolute; inset: 0;
+      border-radius: 3px; overflow: hidden;
+    }
+    .bar-label {
+      position: absolute; left: 7px; top: 50%;
+      transform: translateY(-50%);
+      font-size: 10px; font-weight: 500; color: #fff;
+      white-space: nowrap; pointer-events: none;
+      overflow: hidden; text-overflow: ellipsis;
+      max-width: calc(100% - 14px); z-index: 1;
+    }
+    .bar-phase-accent {
+      position: absolute; left: 0; top: 0; bottom: 0;
+      width: 3px; border-radius: 3px 0 0 3px;
+    }
+    .bar-days-pin {
+      position: absolute; right: -1px; top: 50%;
+      transform: translateY(-50%) translateX(100%);
+      font-size: 9px; font-weight: 500;
+      padding: 1px 4px; border-radius: 2px;
+      white-space: nowrap; z-index: 2;
+      pointer-events: none;
+    }
+    .bar-days-pin.ok   { background: rgba(29,158,117,0.15); color: #0F6E56; }
+    .bar-days-pin.warn { background: rgba(186,117,23,0.15); color: var(--color-warning); }
+    .bar-days-pin.late { background: rgba(192,57,43,0.15);  color: #C0392B; }
+    .bar-edge {
+      position: absolute; top: 0; width: 5px; height: 100%;
+      cursor: ew-resize; z-index: 3;
+    }
+    .bar-edge.l { left: 0; }
+    .bar-edge.r { right: 0; }
+    .bar.dragging { outline: 2px solid rgba(255,255,255,0.7); z-index: 5; }
+    .bar.dim { opacity: 0.35; }
+    .bar.completed .bar-inner { opacity: 0.5; }
+    .bar.not-started .bar-inner { opacity: 1; }
+    .bar.revision .bar-inner {
+      background-image: repeating-linear-gradient(45deg, transparent, transparent 4px, rgba(255,255,255,0.28) 4px, rgba(255,255,255,0.28) 8px) !important;
+    }
+
+    /* ── PORTFOLIO LANE HEADER ─────────────── */
+    .lane-header-left {
+      height: var(--row-head);
+      display: flex; align-items: center;
+      padding: 0 0 0 0;
+      border-bottom: 0.5px solid var(--border);
+      background: var(--bg-lane);
+      gap: 0;
+    }
+    .lane-accent { width: 4px; height: 100%; flex-shrink: 0; }
+    .lane-header-content {
+      flex: 1; display: flex; align-items: center;
+      padding: 0 10px; gap: 8px; min-width: 0;
+    }
+    .lane-chevron { font-size: 11px; color: var(--text-tertiary); cursor: pointer; flex-shrink: 0; }
+    .lane-name { font-size: 13px; font-weight: 500; white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+    .lane-badge {
+      font-size: 9px; padding: 1px 6px; border-radius: 2px;
+      background: rgba(0,0,0,0.07); color: var(--text-secondary);
+      flex-shrink: 0;
+    }
+    .lane-header-right { height: var(--row-head); border-bottom: 0.5px solid var(--border); background: var(--bg-lane); position: relative; }
+    .lane-rollup {
+      position: absolute; height: 6px; top: calc(50% - 3px);
+      border-radius: 2px; opacity: 0.35;
+    }
+
+    /* ── CONTEXT PANEL ─────────────────────── */
+    .ctx-panel {
+      position: fixed; top: 0; right: -340px; width: 320px; height: 100vh;
+      background: var(--bg-card); border-left: 0.5px solid var(--border);
+      z-index: 100; transition: right 0.2s ease;
+      padding: 20px; overflow-y: auto;
+      display: flex; flex-direction: column; gap: 14px;
+    }
+    .ctx-panel.open { right: 0; }
+    .ctx-hdr { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
+    .ctx-title { font-size: 15px; font-weight: 500; flex: 1; }
+    .ctx-close {
+      width: 24px; height: 24px; display: flex; align-items: center; justify-content: center;
+      border: 0.5px solid var(--border); border-radius: 3px;
+      cursor: pointer; color: var(--text-tertiary); flex-shrink: 0;
+    }
+    .ctx-close:hover { background: var(--bg-lane); color: var(--text-primary); }
+    .ctx-row { display: flex; flex-direction: column; gap: 3px; }
+    .ctx-lbl { font-size: 10px; color: var(--text-tertiary); text-transform: uppercase; letter-spacing: 0.06em; }
+    .ctx-val { font-size: 12px; }
+    .ctx-badge {
+      display: inline-flex; align-items: center; gap: 4px;
+      padding: 2px 8px; border-radius: 3px; font-size: 11px;
+    }
+    .ctx-badge.active     { background: rgba(29,158,117,0.12); color: #0F6E56; }
+    .ctx-badge.not-started{ background: rgba(127,119,221,0.12); color: var(--c-purple-dark); }
+    .ctx-badge.completed  { background: var(--bg-lane); color: var(--text-tertiary); }
+    .ctx-badge.revision   { background: rgba(229,165,68,0.15); color: #C48A2A; }
+    .ctx-badge.in-house   { background: var(--bg-lane); color: var(--text-secondary); }
+    .ctx-date-inp {
+      border: 0.5px solid var(--border); border-radius: 3px;
+      padding: 3px 7px; font-size: 12px; font-family: inherit;
+      color: var(--text-primary); background: var(--bg-page); outline: none;
+    }
+    .ctx-date-inp:focus { border-color: var(--c-purple); }
+    .inferred-tag {
+      font-size: 9px; color: var(--text-tertiary);
+      border: 0.5px solid var(--border); border-radius: 2px;
+      padding: 1px 4px; margin-left: 4px;
+    }
+    .ctx-notes {
+      width: 100%; min-height: 68px;
+      border: 0.5px solid var(--border); border-radius: 4px;
+      padding: 7px 9px; font-size: 12px; font-family: inherit;
+      color: var(--text-primary); background: var(--bg-page);
+      resize: vertical; outline: none;
+    }
+    .ctx-notes:focus { border-color: var(--c-purple); }
+    /* Rev stepper in context panel */
+    .ctx-rev-stepper {
+      display: flex; align-items: center; gap: 8px;
+    }
+    .ctx-rev-btn {
+      width: 22px; height: 22px; border: 0.5px solid var(--border);
+      border-radius: 3px; background: var(--bg-page);
+      cursor: pointer; font-size: 14px; display: flex;
+      align-items: center; justify-content: center;
+      color: var(--text-secondary);
+    }
+    .ctx-rev-btn:hover { background: var(--bg-lane); }
+    .ctx-rev-val { font-size: 13px; font-weight: 500; min-width: 48px; text-align: center; }
+
+    /* ── LEGEND ────────────────────────────── */
+    .legend {
+      display: flex; align-items: center; gap: 16px; flex-wrap: wrap;
+      padding: 8px 12px; background: var(--bg-card);
+      border: 0.5px solid var(--border); border-radius: 6px;
+    }
+    .lg-item { display: flex; align-items: center; gap: 5px; font-size: 11px; color: var(--text-secondary); }
+    .lg-swatch { width: 20px; height: 10px; border-radius: 2px; flex-shrink: 0; }
+    .lg-diamond { width: 8px; height: 8px; background: #2C2C2A; transform: rotate(45deg); flex-shrink: 0; }
+    .lg-phase-dot { width: 10px; height: 10px; border-radius: 1px; flex-shrink: 0; }
+
+    /* ── DRAG / TOOLTIP ────────────────────── */
+    #drag-guide {
+      position: fixed; top: 0; bottom: 0; width: 1px;
+      border-left: 1px dotted var(--c-purple);
+      z-index: 1000; pointer-events: none; display: none;
+    }
+    #drag-tip {
+      position: fixed; background: var(--text-primary); color: #fff;
+      font-size: 10px; padding: 3px 7px; border-radius: 3px;
+      z-index: 1001; pointer-events: none; display: none; white-space: nowrap;
+    }
+    #ms-tip {
+      position: fixed; background: var(--text-primary); color: #fff;
+      font-size: 10px; padding: 4px 8px; border-radius: 3px;
+      z-index: 1001; pointer-events: none; display: none; white-space: nowrap;
+    }
+
+    [data-exporting] .export-btn,
+    [data-exporting] .filter-bar,
+    [data-exporting] .tabs,
+    [data-exporting] .ctx-panel { display: none !important; }
+  </style>
+</head>
+<body>
+<h1 class="sr-only">Madriguera portfolio Gantt — active projects 2026</h1>
+
+<div id="app">
+
+  <!-- TOP BAR -->
+  <div class="topbar">
+    <div class="topbar-left">
+      <div class="eyebrow">Madriguera · project schedule</div>
+      <h2 id="page-title">Portfolio — active projects</h2>
+    </div>
+    <div class="topbar-right">
+      <button class="save-btn" id="save-btn" onclick="saveToFile()" aria-label="Save file"><i class="ti ti-device-floppy"></i> Save</button>
+      <span class="mem-chip" id="mem-chip" title="Your edits are saved automatically in this browser. Click Save to write them into the file for sharing."><span class="mem-dot"></span><span id="mem-label">memory on</span></span>
+      <button class="export-btn" onclick="exportPNG()" aria-label="Export PNG"><i class="ti ti-photo"></i> PNG</button>
+      <button class="export-btn" onclick="exportPDF()" aria-label="Export PDF"><i class="ti ti-file-type-pdf"></i> PDF</button>
+      <button class="export-btn" onclick="exportJSON()" aria-label="Export JSON"><i class="ti ti-braces"></i> JSON</button>
+      <div class="share-wrap">
+        <button class="export-btn" onclick="toggleShare()" aria-label="Share"><i class="ti ti-share"></i> Share <i class="ti ti-chevron-down" style="font-size:9px"></i></button>
+        <div class="share-menu" id="share-menu">
+          <div class="share-menu-item" onclick="exportReadOnly()"><i class="ti ti-eye"></i> Read-only HTML</div>
+          <div class="share-menu-item" onclick="exportPDF()"><i class="ti ti-file-type-pdf"></i> Read-only PDF</div>
+        </div>
+      </div>
+    </div>
+  </div>
+
+  <!-- TABS -->
+  <div class="tabs" id="tabs-bar">
+    <div class="tab active" data-tab="portfolio" onclick="switchTab('portfolio')">All projects</div>
+    <!-- per-project tabs injected by JS -->
+    <div class="tab-add" onclick="alert('Add project: paste loose facts in the next conversation.')" title="Add project"><i class="ti ti-plus"></i></div>
+  </div>
+
+  <!-- ════ PORTFOLIO PAGE ════ -->
+  <div class="page active" id="page-portfolio">
+
+    <div class="metric-strip cols4" id="portfolio-metrics"></div>
+
+    <div class="filter-bar">
+      <span class="filter-label">Status</span>
+      <span class="filter-pill on" data-f="status" data-v="active"      onclick="togglePill(this,'portfolio')">Active</span>
+      <span class="filter-pill on" data-f="status" data-v="not-started" onclick="togglePill(this,'portfolio')">Not started</span>
+      <span class="filter-pill on" data-f="status" data-v="completed"   onclick="togglePill(this,'portfolio')">Completed</span>
+      <span class="filter-pill on" data-f="status" data-v="revision"    onclick="togglePill(this,'portfolio')">Revision</span>
+      <span class="hidden-badge" id="pf-hidden-badge">
+        <i class="ti ti-filter" style="font-size:10px"></i>
+        <span id="pf-hidden-txt"></span>
+        <span class="clr" onclick="clearFilters('portfolio')">×</span>
+      </span>
+      <input class="filter-search" id="pf-search" type="text" placeholder="Search…" oninput="applyFilters('portfolio')" aria-label="Search">
+    </div>
+
+    <div class="gantt-wrap">
+      <div class="gantt-scroll">
+        <div class="gantt-inner" id="pf-inner"></div>
+      </div>
+    </div>
+
+    <div class="legend" id="pf-legend"></div>
+  </div>
+
+  <!-- ════ PER-PROJECT PAGES injected by JS ════ -->
+
+</div><!-- #app -->
+
+<!-- CONTEXT PANEL -->
+<div class="ctx-panel" id="ctx-panel">
+  <div class="ctx-hdr">
+    <div class="ctx-title" id="ctx-title">Task</div>
+    <div class="ctx-close" onclick="closeCtx()" aria-label="Close"><i class="ti ti-x"></i></div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">Project</div>
+    <div class="ctx-val" id="ctx-project"></div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">Phase</div>
+    <div class="ctx-val" id="ctx-phase"></div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">Status</div>
+    <div class="ctx-val" id="ctx-status"></div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">Start</div>
+    <div class="ctx-val">
+      <input type="date" class="ctx-date-inp" id="ctx-start" onchange="panelDateChange('start')">
+      <span class="inferred-tag" id="ctx-start-inf" style="display:none">inferred</span>
+    </div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">End</div>
+    <div class="ctx-val">
+      <input type="date" class="ctx-date-inp" id="ctx-end" onchange="panelDateChange('end')">
+      <span class="inferred-tag" id="ctx-end-inf" style="display:none">inferred</span>
+    </div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">Days remaining</div>
+    <div class="ctx-val" id="ctx-days"></div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">Owner</div>
+    <div class="ctx-val" id="ctx-owner"></div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">Revisions used</div>
+    <div class="ctx-val">
+      <div class="ctx-rev-stepper">
+        <div class="ctx-rev-btn" onclick="adjustRev(-1)" aria-label="Remove revision">−</div>
+        <div class="ctx-rev-val" id="ctx-rev-val">0 / 2</div>
+        <div class="ctx-rev-btn" onclick="adjustRev(+1)" aria-label="Add revision">+</div>
+      </div>
+    </div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">Dependencies</div>
+    <div class="ctx-val" id="ctx-deps" style="font-size:11px;color:var(--text-tertiary)">None</div>
+  </div>
+  <div class="ctx-row">
+    <div class="ctx-lbl">Notes</div>
+    <textarea class="ctx-notes" id="ctx-notes" placeholder="Add notes…" onchange="saveNotes()"></textarea>
+  </div>
+</div>
+
+<div id="drag-guide"></div>
+<div id="drag-tip"></div>
+<div id="ms-tip"></div>
+
+<script>
+// ═══════════════════════════════════════════════════════════════
+//  DATA
+// ═══════════════════════════════════════════════════════════════
+const PHASE_COLORS = {
+  concept:  { color: "#4A90D9", label: "Design concept" },
+  revision: { color: "#E07B2A", label: "Revision" },
+  modeling: { color: "#7F77DD", label: "3D modeling" },
+  delivery: { color: "#C0392B", label: "Delivery" },
+  other:    { color: "#888780", label: "Other" },
+};
+
+const CLIENT_COLORS = ["#7F77DD","#1D9E75","#D85A30","#BA7517","#D4537E","#888780"];
+
+// People → colors (earthy palette). Bars are colored by who the task is assigned to.
+const OWNER_COLORS = {
+  "Manu":     "#BF8568", // terracotta
+  "In house": "#E5C9A0", // beige
+  "Rodrigo":  "#92B0BD", // dusty blue
+  "Jairo":    "#C1CEC5", // sage green
+  "TBD":      "#D0D4C6", // pale grey-green
+};
+const OWNER_ORDER = ["Manu", "In house", "Rodrigo", "Jairo", "TBD"];
+const COLOR_NEUTRAL = "#E4D9C7"; // cream — project summary bar / fallback
+
+function ownerColor(task) {
+  return (task && task.owner && OWNER_COLORS[task.owner.name]) || COLOR_NEUTRAL;
+}
+// Pick readable text color for a given bar fill.
+function textOn(hex) {
+  const c = hex.replace("#", "");
+  const r = parseInt(c.substr(0,2),16), g = parseInt(c.substr(2,2),16), b = parseInt(c.substr(4,2),16);
+  const L = 0.299*r + 0.587*g + 0.114*b;
+  return L > 150 ? "#2C2C2A" : "#FFFFFF";
+}
+
+/*DATA_START*/
+const DATA = {
+  "schemaVersion": 1,
+  "exportedAt": "",
+  "clients": [
+    {
+      "id": "hodges",
+      "name": "2026_011 Hodges Guest House",
+      "colorIdx": 0,
+      "type": "outsourced",
+      "phases": [
+        {
+          "id": "hod-ph1",
+          "name": "Phase 1 \u2014 Architectural Drawings",
+          "phaseType": "concept",
+          "tasks": [
+            {
+              "id": "hod-t1",
+              "name": "2D Drawings",
+              "start": "2026-05-22",
+              "end": "2026-06-05",
+              "inferred": false,
+              "owner": {
+                "name": "Rodrigo",
+                "type": "contractor"
+              },
+              "status": "revision",
+              "revisionsUsed": 1,
+              "revisionsAllowed": 2,
+              "deps": [],
+              "notes": ""
+            }
+          ],
+          "milestones": [
+            {
+              "id": "hod-m1",
+              "name": "Contractor deadline",
+              "date": "2026-06-05",
+              "owner": "Rodrigo",
+              "inferred": false
+            },
+            {
+              "id": "hod-m2",
+              "name": "Client delivery",
+              "date": "2026-06-08",
+              "owner": "Rodrigo",
+              "inferred": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "tramonti",
+      "name": "2026_010 Casa Tramonti",
+      "colorIdx": 1,
+      "type": "in-house",
+      "phases": [
+        {
+          "id": "tra-ph1",
+          "name": "Phase 1 \u2014 Concept Design",
+          "phaseType": "concept",
+          "tasks": [
+            {
+              "id": "tra-t1",
+              "name": "Interior Design Presentation",
+              "start": "2026-05-20",
+              "end": "2026-06-10",
+              "inferred": false,
+              "owner": {
+                "name": "In house",
+                "type": "in-house"
+              },
+              "status": "active",
+              "revisionsUsed": 0,
+              "revisionsAllowed": 2,
+              "deps": [],
+              "notes": ""
+            },
+            {
+              "id": "tra-t2",
+              "name": "Product Sourcing",
+              "start": "2026-06-06",
+              "end": "2026-06-10",
+              "inferred": false,
+              "owner": {
+                "name": "In house",
+                "type": "in-house"
+              },
+              "status": "active",
+              "revisionsUsed": 0,
+              "revisionsAllowed": 0,
+              "deps": [],
+              "notes": ""
+            }
+          ],
+          "milestones": [
+            {
+              "id": "tra-m1",
+              "name": "Phase 1 delivery",
+              "date": "2026-06-10",
+              "owner": "In house",
+              "inferred": false
+            }
+          ]
+        },
+        {
+          "id": "tra-ph2",
+          "name": "Phase 2 \u2014 Visualization",
+          "phaseType": "modeling",
+          "tasks": [
+            {
+              "id": "tra-t3",
+              "name": "3D Modeling (exterior + key interiors)",
+              "start": "2026-06-11",
+              "end": "2026-07-01",
+              "inferred": false,
+              "owner": {
+                "name": "TBD",
+                "type": "contractor"
+              },
+              "status": "not-started",
+              "revisionsUsed": 0,
+              "revisionsAllowed": 2,
+              "deps": [],
+              "notes": ""
+            },
+            {
+              "id": "tra-t4",
+              "name": "3D Rendering",
+              "start": "2026-06-11",
+              "end": "2026-07-01",
+              "inferred": false,
+              "owner": {
+                "name": "Manu",
+                "type": "in-house"
+              },
+              "status": "not-started",
+              "revisionsUsed": 0,
+              "revisionsAllowed": 0,
+              "deps": [],
+              "notes": ""
+            }
+          ],
+          "milestones": [
+            {
+              "id": "tra-m2",
+              "name": "Phase 2 delivery",
+              "date": "2026-07-01",
+              "owner": "Manu",
+              "inferred": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "geocell",
+      "name": "2026_012 Geocell Illustrations",
+      "colorIdx": 2,
+      "type": "outsourced",
+      "phases": [
+        {
+          "id": "geo-ph1",
+          "name": "Phase 1 \u2014 Visualization",
+          "phaseType": "modeling",
+          "tasks": [
+            {
+              "id": "geo-t1",
+              "name": "3D model",
+              "start": "2026-05-26",
+              "end": "2026-06-12",
+              "inferred": false,
+              "owner": {
+                "name": "Rodrigo",
+                "type": "contractor"
+              },
+              "status": "active",
+              "revisionsUsed": 0,
+              "revisionsAllowed": 3,
+              "deps": [],
+              "notes": "Product 3D model"
+            },
+            {
+              "id": "geo-t2",
+              "name": "Rendering",
+              "start": "2026-06-12",
+              "end": "2026-06-23",
+              "inferred": false,
+              "owner": {
+                "name": "Rodrigo",
+                "type": "contractor"
+              },
+              "status": "not-started",
+              "revisionsUsed": 0,
+              "revisionsAllowed": 0,
+              "deps": [],
+              "notes": "8 renderings"
+            }
+          ],
+          "milestones": [
+            {
+              "id": "geo-m1",
+              "name": "3D model review",
+              "date": "2026-06-12",
+              "owner": "Rodrigo",
+              "inferred": false
+            },
+            {
+              "id": "geo-m2",
+              "name": "Rendering first revision",
+              "date": "2026-06-19",
+              "owner": "Rodrigo",
+              "inferred": false
+            },
+            {
+              "id": "geo-m3",
+              "name": "Final delivery",
+              "date": "2026-06-23",
+              "owner": "Rodrigo",
+              "inferred": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "olney",
+      "name": "2026_009 Olney Sandy Home",
+      "colorIdx": 3,
+      "type": "in-house",
+      "phases": [
+        {
+          "id": "oln-ph2",
+          "name": "Phase 2 \u2014 Visualization",
+          "phaseType": "modeling",
+          "tasks": [
+            {
+              "id": "oln-t1",
+              "name": "3D Rendering",
+              "start": "2026-06-01",
+              "end": "2026-06-19",
+              "inferred": false,
+              "owner": {
+                "name": "Manu",
+                "type": "in-house"
+              },
+              "status": "revision",
+              "revisionsUsed": 1,
+              "revisionsAllowed": 3,
+              "deps": [],
+              "notes": "5 exterior renderings"
+            }
+          ],
+          "milestones": [
+            {
+              "id": "oln-m1",
+              "name": "2nd Revision",
+              "date": "2026-06-11",
+              "owner": "Manu",
+              "inferred": false
+            },
+            {
+              "id": "oln-m2",
+              "name": "Client deadline",
+              "date": "2026-06-19",
+              "owner": "Manu",
+              "inferred": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "lacasa",
+      "name": "2026_013 La Casa",
+      "colorIdx": 4,
+      "type": "in-house",
+      "phases": [
+        {
+          "id": "lac-ph1",
+          "name": "Phase 1 \u2014 Visualization",
+          "phaseType": "modeling",
+          "tasks": [
+            {
+              "id": "lac-t1",
+              "name": "3D model Update",
+              "start": "2026-06-11",
+              "end": "2026-07-04",
+              "inferred": false,
+              "owner": {
+                "name": "In house",
+                "type": "in-house"
+              },
+              "status": "not-started",
+              "revisionsUsed": 0,
+              "revisionsAllowed": 2,
+              "deps": [],
+              "notes": ""
+            },
+            {
+              "id": "lac-t2",
+              "name": "3D Renderings",
+              "start": "2026-07-04",
+              "end": "2026-07-10",
+              "inferred": false,
+              "owner": {
+                "name": "Manu",
+                "type": "in-house"
+              },
+              "status": "not-started",
+              "revisionsUsed": 0,
+              "revisionsAllowed": 0,
+              "deps": [],
+              "notes": "14 renderings"
+            }
+          ],
+          "milestones": [
+            {
+              "id": "lac-m1",
+              "name": "Final delivery",
+              "date": "2026-07-10",
+              "owner": "Manu",
+              "inferred": false
+            }
+          ]
+        }
+      ]
+    },
+    {
+      "id": "arreboles",
+      "name": "2026_004 Los Arreboles",
+      "colorIdx": 5,
+      "type": "in-house",
+      "phases": [
+        {
+          "id": "arr-ph1",
+          "name": "Phase 1 \u2014 Concept Design",
+          "phaseType": "concept",
+          "tasks": [
+            {
+              "id": "arr-t1",
+              "name": "Concept Design Presentation",
+              "start": "2026-07-15",
+              "end": "2026-08-15",
+              "inferred": false,
+              "owner": {
+                "name": "Manu",
+                "type": "in-house"
+              },
+              "status": "not-started",
+              "revisionsUsed": 0,
+              "revisionsAllowed": 3,
+              "deps": [],
+              "notes": ""
+            }
+          ],
+          "milestones": [
+            {
+              "id": "arr-m1",
+              "name": "1st Revision",
+              "date": "2026-07-29",
+              "owner": "Manu",
+              "inferred": false
+            },
+            {
+              "id": "arr-m2",
+              "name": "Client deadline",
+              "date": "2026-08-15",
+              "owner": "Manu",
+              "inferred": false
+            }
+          ]
+        }
+      ]
+    }
+  ]
+};
+/*DATA_END*/
+
+// ═══════════════════════════════════════════════════════════════
+//  PERSISTENCE KEYS + BASELINE
+// ═══════════════════════════════════════════════════════════════
+// Unique per Gantt so different files don't collide in shared file:// storage.
+const GANTT_ID    = "madriguera-team-gantt";
+const STORAGE_KEY = "madriguera-gantt:" + GANTT_ID;
+// Frozen copy of the original plan, captured before any saved state loads.
+const BASELINE = JSON.parse(JSON.stringify(DATA));
+let HYDRATED = false; // suppress saving until the first load+render is done.
+
+// ═══════════════════════════════════════════════════════════════
+//  STATE
+// ═══════════════════════════════════════════════════════════════
+const TODAY = new Date("2026-06-04");
+
+const STATE = {
+  activeTab: "portfolio",
+  selectedTaskId: null,
+  selectedClientId: null,
+  filters: {
+    portfolio: { status: ["active","not-started","completed","revision"], search: "" },
+  },
+  undoStack: [],
+  collapsed: {},    // clientId -> bool
+};
+
+// ═══════════════════════════════════════════════════════════════
+//  HELPERS
+// ═══════════════════════════════════════════════════════════════
+function allTasksForClient(client) {
+  return client.phases.flatMap(p => p.tasks);
+}
+function allTasks() {
+  return DATA.clients.flatMap(c => allTasksForClient(c));
+}
+function findTaskGlobal(id) {
+  for (const c of DATA.clients) {
+    for (const p of c.phases) {
+      const t = p.tasks.find(t => t.id === id);
+      if (t) return { task: t, client: c, phase: p };
+    }
+  }
+  return null;
+}
+function clientColor(c) { return CLIENT_COLORS[c.colorIdx % CLIENT_COLORS.length]; }
+
+// Derive an overall project status from its tasks, with the badge color the user specified.
+function projectStatus(client) {
+  const tasks = allTasksForClient(client);
+  if (!tasks.length) return { label: "no tasks", bg: "#9E9D97", fg: "#fff" };
+  if (tasks.every(t => t.status === "completed")) return { label: "completed", bg: "#2D8B57", fg: "#fff" };
+  if (tasks.some(t => t.status === "revision"))   return { label: "revision",  bg: "#E5A544", fg: "#fff" };
+  if (tasks.some(t => t.status === "active"))      return { label: "active",    bg: "#C9A227", fg: "#fff" };
+  return { label: "not started", bg: "#9E9D97", fg: "#fff" };
+}
+function dateToD(s) { return new Date(s); }
+function pct(date, s, e) {
+  const d = typeof date === "string" ? dateToD(date) : date;
+  const st = typeof s === "string" ? dateToD(s) : s;
+  const en = typeof e === "string" ? dateToD(e) : e;
+  return ((d - st) / (en - st)) * 100;
+}
+function fmtDate(s) {
+  const d = typeof s === "string" ? new Date(s) : s;
+  return d.toLocaleDateString("en-GB", { day:"2-digit", month:"short", year:"numeric" });
+}
+function isoD(d) {
+  const dt = typeof d === "string" ? new Date(d) : d;
+  return dt.toISOString().split("T")[0];
+}
+function addDays(s, n) {
+  const d = typeof s === "string" ? new Date(s) : new Date(s);
+  d.setDate(d.getDate() + n);
+  return d;
+}
+function daysRemaining(end) {
+  const e = typeof end === "string" ? new Date(end) : end;
+  return Math.ceil((e - TODAY) / 86400000);
+}
+// Fixed window: May through December 2026, so the year has room to fill in.
+const RANGE_START = new Date("2026-05-01");
+const RANGE_END   = new Date("2026-12-31");
+
+function timelineRange(client) {
+  return { start: new Date(RANGE_START), end: new Date(RANGE_END) };
+}
+function portfolioRange() {
+  return { start: new Date(RANGE_START), end: new Date(RANGE_END) };
+}
+function monthStarts(start, end) {
+  const arr = [];
+  const cur = new Date(start.getFullYear(), start.getMonth(), 1);
+  while (cur <= end) { arr.push(new Date(cur)); cur.setMonth(cur.getMonth() + 1); }
+  return arr;
+}
+function weekStarts(start, end) {
+  const weeks = [];
+  const cur = new Date(start);
+  const dow = cur.getDay();
+  if (dow !== 1) cur.setDate(cur.getDate() - (dow === 0 ? 6 : dow - 1));
+  while (cur <= end) { weeks.push(new Date(cur)); cur.setDate(cur.getDate() + 7); }
+  return weeks;
+}
+function daysBadgeClass(dr, status) {
+  if (status === "completed") return "done";
+  if (dr < 0) return "late";
+  if (dr <= 3) return "warn";
+  if (dr <= 7) return "soon";
+  return "ok";
+}
+function daysBadgeText(dr, status) {
+  if (status === "completed") return "done";
+  if (dr < 0) return Math.abs(dr) + "d late";
+  if (dr === 0) return "due today";
+  return dr + "d left";
+}
+function revClass(used, allowed) {
+  if (allowed === 0) return "";
+  if (used > allowed) return "over";
+  if (used >= allowed) return "full";
+  return "";
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  TIMELINE HEADER
+// ═══════════════════════════════════════════════════════════════
+function buildTimelineHeader(rangeStart, rangeEnd, milestones) {
+  const header = document.createElement("div");
+  header.className = "timeline-header";
+
+  const months = monthStarts(rangeStart, rangeEnd);
+  months.forEach((m, i) => {
+    const mEnd = months[i + 1] ? months[i + 1] : addDays(rangeEnd, 1);
+    const l = pct(m, rangeStart, rangeEnd);
+    const r = pct(mEnd, rangeStart, rangeEnd);
+    const lbl = document.createElement("div");
+    lbl.className = "col-label";
+    lbl.style.left = Math.max(l,0) + "%";
+    lbl.style.width = Math.max(r - l, 0.1) + "%";
+    lbl.textContent = m.toLocaleDateString("en-US", { month:"short" });
+    header.appendChild(lbl);
+  });
+
+  (milestones || []).forEach(ms => {
+    const l = pct(ms.date, rangeStart, rangeEnd);
+    const d = document.createElement("div");
+    d.className = "ms-diamond";
+    d.style.left = "calc(" + l + "% - 4.5px)";
+    d.addEventListener("mouseenter", e => showMsTip(e, ms));
+    d.addEventListener("mouseleave", hideMsTip);
+    header.appendChild(d);
+  });
+
+  return header;
+}
+
+function buildGridLines(el, rangeStart, rangeEnd) {
+  const months = monthStarts(rangeStart, rangeEnd);
+  months.forEach(m => {
+    const gl = document.createElement("div");
+    gl.className = "grid-line";
+    gl.style.left = pct(m, rangeStart, rangeEnd) + "%";
+    el.appendChild(gl);
+  });
+}
+
+function buildTodayMarker(rangeStart, rangeEnd, totalRowH) {
+  const l = pct(TODAY, rangeStart, rangeEnd);
+  if (l < 0 || l > 100) return null;
+  const wrap = document.createElement("div");
+  wrap.style.position = "absolute";
+  wrap.style.left = l + "%";
+  wrap.style.top = "0";
+  wrap.style.pointerEvents = "none";
+  wrap.style.zIndex = "3";
+  wrap.style.width = "1px";
+
+  const line = document.createElement("div");
+  line.className = "today-line";
+  line.style.height = totalRowH + "px";
+
+  const tag = document.createElement("div");
+  tag.className = "today-tag";
+  tag.textContent = "today";
+
+  wrap.appendChild(line);
+  wrap.appendChild(tag);
+  return wrap;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  BAR BUILDER
+// ═══════════════════════════════════════════════════════════════
+function buildBar(task, rangeStart, rangeEnd, fillColor, showPhaseAccent, phaseColor, viewId) {
+  const l = pct(task.start, rangeStart, rangeEnd);
+  const r = pct(task.end,   rangeStart, rangeEnd);
+  const w = Math.max(r - l, 0.3);
+
+  const bar = document.createElement("div");
+  bar.className = "bar " + task.status;
+  bar.dataset.taskId = task.id;
+  bar.dataset.viewId = viewId;
+  bar.style.left  = l + "%";
+  bar.style.width = w + "%";
+
+  const inner = document.createElement("div");
+  inner.className = "bar-inner";
+  inner.style.background = fillColor;
+  bar.appendChild(inner);
+
+  if (showPhaseAccent && phaseColor) {
+    const accent = document.createElement("div");
+    accent.className = "bar-phase-accent";
+    accent.style.background = phaseColor;
+    inner.appendChild(accent);
+  }
+
+  const approxPx = (w / 100) * (document.getElementById("g-right-" + viewId)?.clientWidth || 800);
+  if (approxPx > 72) {
+    const lbl = document.createElement("div");
+    lbl.className = "bar-label";
+    lbl.style.color = textOn(fillColor);
+    lbl.textContent = task.name;
+    bar.appendChild(lbl);
+  }
+
+  const dr = daysRemaining(task.end);
+  if (task.status === "active" || task.status === "not-started") {
+    if (dr <= 7) {
+      const pin = document.createElement("div");
+      pin.className = "bar-days-pin " + daysBadgeClass(dr, task.status);
+      pin.textContent = daysBadgeText(dr, task.status);
+      bar.appendChild(pin);
+    }
+  }
+
+  const eL = document.createElement("div"); eL.className = "bar-edge l";
+  const eR = document.createElement("div"); eR.className = "bar-edge r";
+  bar.appendChild(eL); bar.appendChild(eR);
+
+  bar.addEventListener("mousedown", e => onBarDown(e, task, bar, rangeStart, rangeEnd));
+  bar.addEventListener("click", e => { e.stopPropagation(); selectTask(task.id); });
+
+  return bar;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  LEFT ROW BUILDER
+// ═══════════════════════════════════════════════════════════════
+function buildTaskRowLeft(task, viewId, showRev) {
+  const row = document.createElement("div");
+  row.className = "trow-left";
+  row.dataset.taskId = task.id;
+  row.dataset.viewId = viewId;
+  row.setAttribute("tabindex", "0");
+  row.addEventListener("click", () => selectTask(task.id));
+  row.addEventListener("dblclick", () => startInlineEdit(task.id, row));
+
+  const nameCell = document.createElement("div");
+  nameCell.className = "trow-name-cell";
+
+  const prefix = document.createElement("span");
+  prefix.className = "trow-prefix";
+  prefix.textContent = "–";
+
+  const name = document.createElement("span");
+  name.className = "trow-name";
+  name.textContent = task.name;
+
+  nameCell.appendChild(prefix);
+  nameCell.appendChild(name);
+
+  // Days badge
+  if (task.status !== "completed") {
+    const dr = daysRemaining(task.end);
+    const badge = document.createElement("span");
+    badge.className = "days-badge " + daysBadgeClass(dr, task.status);
+    badge.dataset.taskId = task.id;
+    badge.textContent = daysBadgeText(dr, task.status);
+    nameCell.appendChild(badge);
+  }
+
+  row.appendChild(nameCell);
+
+  if (showRev) {
+    const revCell = document.createElement("div");
+    revCell.className = "trow-rev-cell";
+    if (task.revisionsAllowed > 0) {
+      const rc = document.createElement("span");
+      rc.className = "rev-counter " + revClass(task.revisionsUsed, task.revisionsAllowed);
+      rc.dataset.taskId = task.id;
+      rc.textContent = task.revisionsUsed + "/" + task.revisionsAllowed;
+      rc.title = "Click to log a revision";
+      rc.addEventListener("click", e => {
+        e.stopPropagation();
+        logRevision(task.id);
+      });
+      revCell.appendChild(rc);
+    }
+    row.appendChild(revCell);
+  }
+
+  return row;
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  PORTFOLIO VIEW
+// ═══════════════════════════════════════════════════════════════
+function renderPortfolio() {
+  const container = document.getElementById("pf-inner");
+  container.innerHTML = "";
+
+  const range = portfolioRange();
+  const allMilestones = DATA.clients.flatMap(c => c.phases.flatMap(p => p.milestones || []));
+
+  // ---- LEFT COLUMN ----
+  const gLeft = document.createElement("div");
+  gLeft.className = "g-left no-rev";
+  gLeft.id = "pf-left";
+
+  const hdr = document.createElement("div");
+  hdr.className = "g-left-header";
+  hdr.innerHTML = `<div class="th-name">Task</div>`;
+  gLeft.appendChild(hdr);
+
+  // ---- RIGHT COLUMN ----
+  const gRight = document.createElement("div");
+  gRight.className = "g-right";
+  gRight.id = "g-right-portfolio";
+
+  gRight.appendChild(buildTimelineHeader(range.start, range.end, allMilestones));
+
+  let totalRowH = 0;
+  const rowBuilders = []; // defer right rows until we know total height
+
+  DATA.clients.forEach(client => {
+    const isCollapsed = !!STATE.collapsed[client.id];
+
+    // -- Lane header left --
+    const laneHdrL = document.createElement("div");
+    laneHdrL.className = "lane-header-left";
+    laneHdrL.dataset.clientId = client.id;
+
+    const accent = document.createElement("div");
+    accent.className = "lane-accent";
+    accent.style.background = "var(--text-tertiary)";
+
+    const content = document.createElement("div");
+    content.className = "lane-header-content";
+
+    const chevron = document.createElement("span");
+    chevron.className = "lane-chevron";
+    chevron.innerHTML = isCollapsed ? '<i class="ti ti-chevron-right"></i>' : '<i class="ti ti-chevron-down"></i>';
+    chevron.addEventListener("click", e => { e.stopPropagation(); toggleCollapse(client.id); });
+
+    const lname = document.createElement("span");
+    lname.className = "lane-name";
+    lname.textContent = client.name;
+
+    const badge = document.createElement("span");
+    badge.className = "lane-badge";
+    const ps = projectStatus(client);
+    badge.textContent = ps.label;
+    badge.style.background = ps.bg;
+    badge.style.color = ps.fg;
+
+    content.appendChild(chevron);
+    content.appendChild(lname);
+    content.appendChild(badge);
+    laneHdrL.appendChild(accent);
+    laneHdrL.appendChild(content);
+    gLeft.appendChild(laneHdrL);
+    totalRowH += 34;
+
+    // -- Lane header right (rollup bar) --
+    const laneHdrR = document.createElement("div");
+    laneHdrR.className = "lane-header-right";
+    laneHdrR.dataset.clientId = client.id;
+    laneHdrR.style.height = "34px";
+    buildGridLines(laneHdrR, range.start, range.end);
+
+    const tasks = allTasksForClient(client);
+    const dates = [...tasks.map(t => new Date(t.start)), ...tasks.map(t => new Date(t.end))];
+    const minD = new Date(Math.min(...dates));
+    const maxD = new Date(Math.max(...dates));
+    const rollup = document.createElement("div");
+    rollup.className = "lane-rollup";
+    rollup.style.left  = pct(minD, range.start, range.end) + "%";
+    rollup.style.width = (pct(maxD, range.start, range.end) - pct(minD, range.start, range.end)) + "%";
+    rollup.style.background = COLOR_NEUTRAL;
+    laneHdrR.appendChild(rollup);
+    rowBuilders.push({ type: "lane-header-right", el: laneHdrR });
+
+    if (!isCollapsed) {
+      client.phases.forEach(phase => {
+        // Phase label left (no color dot — phases aren't colour-coded)
+        const phL = document.createElement("div");
+        phL.className = "phase-left";
+        phL.dataset.phaseId = phase.id;
+        phL.appendChild(document.createTextNode(phase.name));
+        gLeft.appendChild(phL);
+        totalRowH += 24;
+
+        const phR = document.createElement("div");
+        phR.className = "phase-right";
+        phR.dataset.phaseId = phase.id;
+        buildGridLines(phR, range.start, range.end);
+        rowBuilders.push({ type: "phase-right", el: phR });
+
+        phase.tasks.forEach(task => {
+          const rowL = buildTaskRowLeft(task, "portfolio", false);
+          gLeft.appendChild(rowL);
+          totalRowH += 30;
+
+          const rowR = document.createElement("div");
+          rowR.className = "trow-right";
+          rowR.dataset.taskId = task.id;
+          buildGridLines(rowR, range.start, range.end);
+          const bar = buildBar(task, range.start, range.end, ownerColor(task), false, null, "portfolio");
+          rowR.appendChild(bar);
+          rowBuilders.push({ type: "task-right", el: rowR, taskId: task.id });
+        });
+      });
+    }
+  });
+
+  // Append all right rows, then today marker
+  rowBuilders.forEach(rb => gRight.appendChild(rb.el));
+  const todayMarker = buildTodayMarker(range.start, range.end, totalRowH + 34);
+  if (todayMarker) gRight.appendChild(todayMarker);
+
+  container.appendChild(gLeft);
+  container.appendChild(gRight);
+
+  renderPortfolioMetrics();
+  renderPortfolioLegend();
+  applyFilters("portfolio");
+}
+
+function renderPortfolioMetrics() {
+  const tasks = allTasks();
+  const inRevision = tasks.filter(t => t.status === "revision").length;
+  const completedProjects2026 = DATA.clients.filter(c => {
+    const ts = allTasksForClient(c);
+    return ts.length > 0 && ts.every(t => t.status === "completed") &&
+      ts.some(t => (t.end || "").startsWith("2026"));
+  }).length;
+  const activeTasks = tasks.filter(t => t.status === "active" || t.status === "not-started" || t.status === "revision");
+  const nextDeadline = activeTasks.length
+    ? activeTasks.reduce((a,b) => new Date(a.end) < new Date(b.end) ? a : b)
+    : null;
+  const daysLeft = nextDeadline ? daysRemaining(nextDeadline.end) : null;
+
+  const strip = document.getElementById("portfolio-metrics");
+  strip.innerHTML = `
+    <div class="metric-card"><div class="val">${DATA.clients.length}</div><div class="lbl">Active projects</div></div>
+    <div class="metric-card${inRevision > 0 ? " warning" : ""}"><div class="val">${inRevision}</div><div class="lbl">In revision</div></div>
+    <div class="metric-card${daysLeft !== null && daysLeft <= 5 ? " urgent" : " info"}">
+      <div class="val">${daysLeft !== null ? daysLeft + "d" : "—"}</div>
+      <div class="lbl">Next deadline</div>
+    </div>
+    <div class="metric-card"><div class="val">${completedProjects2026}</div><div class="lbl">Completed projects 2026</div></div>
+  `;
+}
+
+function renderPortfolioLegend() {
+  const legend = document.getElementById("pf-legend");
+  legend.innerHTML = "";
+
+  const ms = document.createElement("div");
+  ms.className = "lg-item";
+  ms.innerHTML = `<div class="lg-diamond"></div>Milestone`;
+  legend.appendChild(ms);
+
+  OWNER_ORDER.forEach(name => {
+    const item = document.createElement("div");
+    item.className = "lg-item";
+    item.innerHTML = `<div class="lg-swatch" style="background:${OWNER_COLORS[name]}"></div>${name}`;
+    legend.appendChild(item);
+  });
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  PER-CLIENT VIEW
+// ═══════════════════════════════════════════════════════════════
+function renderClientPage(client) {
+  const pageId = "page-" + client.id;
+  let page = document.getElementById(pageId);
+  if (!page) {
+    page = document.createElement("div");
+    page.className = "page";
+    page.id = pageId;
+    document.getElementById("app").appendChild(page);
+  }
+  page.innerHTML = "";
+
+  const range = timelineRange(client);
+  const allMilestones = client.phases.flatMap(p => p.milestones || []);
+
+  // Metrics
+  const tasks = allTasksForClient(client);
+  const completed = tasks.filter(t => t.status === "completed").length;
+  const inRevision = tasks.filter(t => t.status === "revision").length;
+  const pctDone = Math.round(completed / tasks.length * 100);
+  const nextTask = tasks.filter(t => t.status === "active" || t.status === "not-started")
+    .reduce((a,b) => a && new Date(a.end) < new Date(b.end) ? a : b, null);
+  const daysLeft = nextTask ? daysRemaining(nextTask.end) : null;
+
+  const mStrip = document.createElement("div");
+  mStrip.className = "metric-strip cols4";
+  mStrip.innerHTML = `
+    <div class="metric-card"><div class="val">${tasks.length}</div><div class="lbl">Deliverables</div></div>
+    <div class="metric-card"><div class="val">${allMilestones.length}</div><div class="lbl">Milestones</div></div>
+    <div class="metric-card${inRevision > 0 ? " warning" : ""}"><div class="val">${inRevision}</div><div class="lbl">In revision</div></div>
+    <div class="metric-card${daysLeft !== null && daysLeft <= 5 ? " urgent" : " info"}">
+      <div class="val">${pctDone}%</div><div class="lbl">% complete</div>
+    </div>
+  `;
+  page.appendChild(mStrip);
+
+  // Filter bar
+  const filterKey = client.id;
+  if (!STATE.filters[filterKey]) STATE.filters[filterKey] = { status: ["active","not-started","completed","revision"], search: "" };
+  const fb = document.createElement("div");
+  fb.className = "filter-bar";
+  fb.innerHTML = `
+    <span class="filter-label">Status</span>
+    <span class="filter-pill on" data-f="status" data-v="active"       onclick="togglePill(this,'${filterKey}')">Active</span>
+    <span class="filter-pill on" data-f="status" data-v="not-started"  onclick="togglePill(this,'${filterKey}')">Not started</span>
+    <span class="filter-pill on" data-f="status" data-v="completed"    onclick="togglePill(this,'${filterKey}')">Completed</span>
+    <span class="filter-pill on" data-f="status" data-v="revision"     onclick="togglePill(this,'${filterKey}')">Revision</span>
+    <span class="hidden-badge" id="${filterKey}-hidden-badge">
+      <i class="ti ti-filter" style="font-size:10px"></i>
+      <span id="${filterKey}-hidden-txt"></span>
+      <span class="clr" onclick="clearFilters('${filterKey}')">×</span>
+    </span>
+    <input class="filter-search" id="${filterKey}-search" type="text" placeholder="Search…" oninput="applyFilters('${filterKey}')" aria-label="Search">
+  `;
+  page.appendChild(fb);
+
+  // Gantt
+  const wrap = document.createElement("div");
+  wrap.className = "gantt-wrap";
+  const scroll = document.createElement("div");
+  scroll.className = "gantt-scroll";
+  const inner = document.createElement("div");
+  inner.className = "gantt-inner";
+  inner.id = client.id + "-inner";
+
+  // Left column
+  const gLeft = document.createElement("div");
+  gLeft.className = "g-left no-rev";
+
+  const hdr = document.createElement("div");
+  hdr.className = "g-left-header";
+  hdr.innerHTML = `<div class="th-name">Task</div>`;
+  gLeft.appendChild(hdr);
+
+  // Right column
+  const gRight = document.createElement("div");
+  gRight.className = "g-right";
+  gRight.id = "g-right-" + client.id;
+  gRight.appendChild(buildTimelineHeader(range.start, range.end, allMilestones));
+
+  let totalRowH = 0;
+  const rightRows = [];
+
+  client.phases.forEach(phase => {
+    // Phase label left (no color dot — phases aren't colour-coded)
+    const phL = document.createElement("div");
+    phL.className = "phase-left";
+    phL.dataset.phaseId = phase.id;
+    phL.appendChild(document.createTextNode(phase.name));
+    gLeft.appendChild(phL);
+    totalRowH += 24;
+
+    const phR = document.createElement("div");
+    phR.className = "phase-right";
+    phR.dataset.phaseId = phase.id;
+    buildGridLines(phR, range.start, range.end);
+    rightRows.push(phR);
+
+    phase.tasks.forEach(task => {
+      const rowL = buildTaskRowLeft(task, client.id, false);
+      gLeft.appendChild(rowL);
+      totalRowH += 30;
+
+      const rowR = document.createElement("div");
+      rowR.className = "trow-right";
+      rowR.dataset.taskId = task.id;
+      buildGridLines(rowR, range.start, range.end);
+      // Bars are coloured by who the task is assigned to
+      const bar = buildBar(task, range.start, range.end, ownerColor(task), false, null, client.id);
+      rowR.appendChild(bar);
+      rightRows.push(rowR);
+    });
+  });
+
+  rightRows.forEach(r => gRight.appendChild(r));
+  const todayM = buildTodayMarker(range.start, range.end, totalRowH + 34);
+  if (todayM) gRight.appendChild(todayM);
+
+  inner.appendChild(gLeft);
+  inner.appendChild(gRight);
+  scroll.appendChild(inner);
+  wrap.appendChild(scroll);
+  page.appendChild(wrap);
+
+  // Legend (people)
+  const legend = document.createElement("div");
+  legend.className = "legend";
+  const msLg = document.createElement("div");
+  msLg.className = "lg-item";
+  msLg.innerHTML = `<div class="lg-diamond"></div>Milestone`;
+  legend.appendChild(msLg);
+  OWNER_ORDER.forEach(name => {
+    const item = document.createElement("div");
+    item.className = "lg-item";
+    item.innerHTML = `<div class="lg-swatch" style="background:${OWNER_COLORS[name]}"></div>${name}`;
+    legend.appendChild(item);
+  });
+  page.appendChild(legend);
+
+  applyFilters(client.id);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  TABS
+// ═══════════════════════════════════════════════════════════════
+function buildTabs() {
+  const bar = document.getElementById("tabs-bar");
+  // Remove old client tabs
+  bar.querySelectorAll(".tab[data-tab]").forEach(t => {
+    if (t.dataset.tab !== "portfolio") t.remove();
+  });
+  DATA.clients.forEach(c => {
+    const tab = document.createElement("div");
+    tab.className = "tab";
+    tab.dataset.tab = c.id;
+    tab.textContent = c.name;
+    tab.addEventListener("click", () => switchTab(c.id));
+    bar.insertBefore(tab, bar.querySelector(".tab-add"));
+  });
+}
+
+function switchTab(tabId) {
+  STATE.activeTab = tabId;
+  document.querySelectorAll(".tab").forEach(t => t.classList.toggle("active", t.dataset.tab === tabId));
+  document.querySelectorAll(".page").forEach(p => p.classList.toggle("active", p.id === "page-" + tabId));
+
+  const titleMap = { portfolio: "Portfolio — active projects" };
+  DATA.clients.forEach(c => { titleMap[c.id] = c.name; });
+  document.getElementById("page-title").textContent = titleMap[tabId] || tabId;
+
+  if (tabId !== "portfolio") {
+    const client = DATA.clients.find(c => c.id === tabId);
+    if (client) renderClientPage(client);
+  }
+  saveState();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  COLLAPSE
+// ═══════════════════════════════════════════════════════════════
+function toggleCollapse(clientId) {
+  STATE.collapsed[clientId] = !STATE.collapsed[clientId];
+  renderPortfolio();
+  saveState();
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  SELECT + CONTEXT PANEL
+// ═══════════════════════════════════════════════════════════════
+function selectTask(id) {
+  STATE.selectedTaskId = id;
+  document.querySelectorAll(".trow-left").forEach(r => r.classList.toggle("sel", r.dataset.taskId === id));
+  const found = findTaskGlobal(id);
+  if (!found) return;
+  const { task, client, phase } = found;
+
+  document.getElementById("ctx-title").textContent = task.name;
+  document.getElementById("ctx-project").textContent = client.name;
+  document.getElementById("ctx-phase").textContent = PHASE_COLORS[phase.phaseType]?.label || phase.name;
+
+  const statusEl = document.getElementById("ctx-status");
+  statusEl.innerHTML = `<span class="ctx-badge ${task.status}">${task.status.replace("-"," ")}</span>`;
+
+  document.getElementById("ctx-start").value = task.start;
+  document.getElementById("ctx-end").value   = task.end;
+  document.getElementById("ctx-start-inf").style.display = task.inferred ? "inline" : "none";
+  document.getElementById("ctx-end-inf").style.display   = task.inferred ? "inline" : "none";
+
+  const dr = daysRemaining(task.end);
+  const daysEl = document.getElementById("ctx-days");
+  if (task.status === "completed") daysEl.textContent = "Completed";
+  else if (dr < 0) daysEl.innerHTML = `<span style="color:#C0392B">${Math.abs(dr)} days overdue</span>`;
+  else daysEl.textContent = dr === 0 ? "Due today" : dr + " days";
+
+  document.getElementById("ctx-owner").innerHTML = `<span class="ctx-badge in-house">${task.owner.name} · ${task.owner.type}</span>`;
+
+  const revEl = document.getElementById("ctx-rev-val");
+  revEl.textContent = task.revisionsUsed + " / " + (task.revisionsAllowed || "—");
+  if (task.revisionsUsed >= task.revisionsAllowed && task.revisionsAllowed > 0) revEl.style.color = "var(--color-warning)";
+  else revEl.style.color = "";
+
+  const depsEl = document.getElementById("ctx-deps");
+  if (!task.deps || task.deps.length === 0) {
+    depsEl.textContent = "None";
+    depsEl.style.color = "var(--text-tertiary)";
+  } else {
+    depsEl.innerHTML = task.deps.map(dep => {
+      const found2 = findTaskGlobal(dep);
+      if (!found2) return dep;
+      return `<span style="cursor:pointer;color:var(--c-purple);text-decoration:underline" onclick="selectTask('${dep}')">${found2.task.name}</span>`;
+    }).join(", ");
+    depsEl.style.color = "";
+  }
+
+  document.getElementById("ctx-notes").value = task.notes || "";
+  document.getElementById("ctx-panel").classList.add("open");
+}
+
+function closeCtx() {
+  document.getElementById("ctx-panel").classList.remove("open");
+  STATE.selectedTaskId = null;
+  document.querySelectorAll(".trow-left").forEach(r => r.classList.remove("sel"));
+}
+
+function panelDateChange(field) {
+  const found = findTaskGlobal(STATE.selectedTaskId);
+  if (!found) return;
+  const { task } = found;
+  const val = document.getElementById("ctx-" + field).value;
+  if (!val) return;
+  STATE.undoStack.push({ id: task.id, start: task.start, end: task.end });
+  task[field] = val;
+  task.inferred = false;
+  render();
+  selectTask(task.id);
+}
+
+function adjustRev(delta) {
+  const found = findTaskGlobal(STATE.selectedTaskId);
+  if (!found) return;
+  const { task } = found;
+  task.revisionsUsed = Math.max(0, (task.revisionsUsed || 0) + delta);
+  render();
+  selectTask(task.id);
+}
+
+function saveNotes() {
+  const found = findTaskGlobal(STATE.selectedTaskId);
+  if (found) found.task.notes = document.getElementById("ctx-notes").value;
+  saveState();
+}
+
+function logRevision(taskId) {
+  const found = findTaskGlobal(taskId);
+  if (!found) return;
+  const { task } = found;
+  task.revisionsUsed = (task.revisionsUsed || 0) + 1;
+  render();
+  if (STATE.selectedTaskId === taskId) selectTask(taskId);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  INLINE EDIT
+// ═══════════════════════════════════════════════════════════════
+function startInlineEdit(id, row) {
+  const found = findTaskGlobal(id);
+  if (!found) return;
+  const { task } = found;
+  const nameSpan = row.querySelector(".trow-name");
+  if (!nameSpan) return;
+  const input = document.createElement("input");
+  input.className = "trow-name-input";
+  input.value = task.name;
+  nameSpan.replaceWith(input);
+  input.focus(); input.select();
+  const save = () => { task.name = input.value.trim() || task.name; render(); };
+  input.addEventListener("keydown", e => { if (e.key === "Enter") save(); if (e.key === "Escape") render(); });
+  input.addEventListener("blur", save);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  DRAG
+// ═══════════════════════════════════════════════════════════════
+let DS = null;
+
+function onBarDown(e, task, bar, rangeStart, rangeEnd) {
+  e.preventDefault();
+  const t = e.target;
+  const isEL = t.classList.contains("l") && t.classList.contains("bar-edge");
+  const isER = t.classList.contains("r") && t.classList.contains("bar-edge");
+  const mode = isEL ? "resize-l" : isER ? "resize-r" : "move";
+
+  const viewId = bar.dataset.viewId;
+  const rightEl = document.getElementById("g-right-" + viewId);
+  const rightRect = rightEl ? rightEl.getBoundingClientRect() : { width: 800, left: 0 };
+  const rightW = rightRect.width;
+  const totalDays = (rangeEnd - rangeStart) / 86400000;
+
+  STATE.undoStack.push({ id: task.id, start: task.start, end: task.end });
+  if (STATE.undoStack.length > 20) STATE.undoStack.shift();
+
+  DS = { task, bar, mode, startX: e.clientX, rightW, totalDays, rangeStart, rangeEnd,
+         origStart: task.start, origEnd: task.end,
+         origDur: Math.round((new Date(task.end) - new Date(task.start)) / 86400000) };
+
+  document.body.style.cursor = mode === "move" ? "grabbing" : "ew-resize";
+  document.querySelectorAll(".bar").forEach(b => { if (b !== bar) b.classList.add("dim"); });
+  bar.classList.add("dragging");
+  document.addEventListener("mousemove", onDragMove);
+  document.addEventListener("mouseup",   onDragEnd);
+}
+
+function onDragMove(e) {
+  if (!DS) return;
+  const { task, bar, mode, startX, rightW, totalDays, rangeStart, origStart, origEnd, origDur } = DS;
+  const dx = e.clientX - startX;
+  const dDays = Math.round((dx / rightW) * totalDays);
+
+  let ns, ne;
+  const barL = parseFloat(bar.style.left);
+  const barW = parseFloat(bar.style.width);
+  const pctPerDay = 100 / totalDays;
+
+  if (mode === "move") {
+    ns = isoD(addDays(origStart, dDays));
+    ne = isoD(addDays(ns, origDur));
+    bar.style.left = (barL + (dx / rightW) * 100 - (DS._lastDx||0) / rightW * 100) + "%";
+    // simpler: recompute from data
+    const startPct2 = pct(ns, rangeStart, DS.rangeEnd);
+    bar.style.left  = startPct2 + "%";
+  } else if (mode === "resize-r") {
+    ns = origStart;
+    const rawDur = origDur + dDays;
+    ne = isoD(addDays(origStart, Math.max(rawDur, 1)));
+    const endPct2 = pct(ne, rangeStart, DS.rangeEnd);
+    const sPct    = pct(ns, rangeStart, DS.rangeEnd);
+    bar.style.width = Math.max(endPct2 - sPct, 0.3) + "%";
+  } else {
+    ne = origEnd;
+    const rawDur = origDur - dDays;
+    const safeDur = Math.max(rawDur, 1);
+    ns = isoD(addDays(origEnd, -safeDur));
+    const startPct2 = pct(ns, rangeStart, DS.rangeEnd);
+    const endPct2   = pct(ne, rangeStart, DS.rangeEnd);
+    bar.style.left  = startPct2 + "%";
+    bar.style.width = Math.max(endPct2 - startPct2, 0.3) + "%";
+  }
+
+  task.start = ns; task.end = ne;
+
+  document.getElementById("drag-guide").style.cssText = `display:block;left:${e.clientX}px`;
+  const tip = document.getElementById("drag-tip");
+  tip.style.cssText = `display:block;left:${e.clientX+12}px;top:${e.clientY-28}px`;
+  tip.textContent = fmtDate(ns) + " → " + fmtDate(ne);
+}
+
+function onDragEnd() {
+  if (!DS) return;
+  document.body.style.cursor = "";
+  document.querySelectorAll(".bar").forEach(b => b.classList.remove("dim"));
+  DS.bar.classList.remove("dragging");
+  document.getElementById("drag-guide").style.display = "none";
+  document.getElementById("drag-tip").style.display   = "none";
+  if (STATE.selectedTaskId === DS.task.id) selectTask(DS.task.id);
+  DS = null;
+  document.removeEventListener("mousemove", onDragMove);
+  document.removeEventListener("mouseup",   onDragEnd);
+  renderPortfolioMetrics();
+  saveState();
+}
+
+document.addEventListener("keydown", e => {
+  if ((e.metaKey || e.ctrlKey) && e.key === "z") {
+    const last = STATE.undoStack.pop();
+    if (last) {
+      const f = findTaskGlobal(last.id);
+      if (f) { f.task.start = last.start; f.task.end = last.end; render(); }
+    }
+  }
+});
+
+// ═══════════════════════════════════════════════════════════════
+//  FILTERS
+// ═══════════════════════════════════════════════════════════════
+function togglePill(pill, filterKey) {
+  const v = pill.dataset.v;
+  const f = STATE.filters[filterKey];
+  if (!f) return;
+  const idx = f.status.indexOf(v);
+  if (idx > -1) { f.status.splice(idx, 1); pill.classList.remove("on"); }
+  else { f.status.push(v); pill.classList.add("on"); }
+  applyFilters(filterKey);
+}
+
+function applyFilters(filterKey) {
+  const f = STATE.filters[filterKey];
+  if (!f) return;
+  const search = (document.getElementById(filterKey + "-search")?.value || "").toLowerCase();
+  f.search = search;
+  let hidden = 0;
+
+  const scope = filterKey === "portfolio" ? "portfolio" : filterKey;
+
+  document.querySelectorAll(`.trow-left[data-view-id="${scope}"]`).forEach(rowL => {
+    const tid = rowL.dataset.taskId;
+    const found = findTaskGlobal(tid);
+    if (!found) return;
+    const { task } = found;
+    const statusOk = f.status.includes(task.status);
+    const searchOk = !search ||
+      task.name.toLowerCase().includes(search) ||
+      task.owner.name.toLowerCase().includes(search);
+    const visible = statusOk && searchOk;
+    if (!visible) hidden++;
+    rowL.classList.toggle("hid", !visible);
+    const rowR = document.querySelector(`.trow-right[data-task-id="${tid}"]`);
+    if (rowR) rowR.classList.toggle("hid", !visible);
+  });
+
+  const badge = document.getElementById(filterKey + "-hidden-badge");
+  const txt   = document.getElementById(filterKey + "-hidden-txt");
+  if (badge && txt) {
+    badge.classList.toggle("show", hidden > 0);
+    txt.textContent = hidden + " task" + (hidden !== 1 ? "s" : "") + " hidden";
+  }
+  saveState();
+}
+
+function clearFilters(filterKey) {
+  const f = STATE.filters[filterKey];
+  if (!f) return;
+  f.status = ["active","not-started","completed","revision"];
+  f.search = "";
+  const search = document.getElementById(filterKey + "-search");
+  if (search) search.value = "";
+  document.querySelectorAll(`[data-f="status"]`).forEach(p => {
+    if (p.closest(`[id$="-filter-bar"]`) || true) p.classList.add("on");
+  });
+  applyFilters(filterKey);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MILESTONE TOOLTIP
+// ═══════════════════════════════════════════════════════════════
+function showMsTip(e, ms) {
+  const tt = document.getElementById("ms-tip");
+  tt.textContent = ms.name + " · " + fmtDate(ms.date);
+  tt.style.cssText = `display:block;left:${e.clientX+12}px;top:${e.clientY-28}px`;
+}
+function hideMsTip() { document.getElementById("ms-tip").style.display = "none"; }
+
+// ═══════════════════════════════════════════════════════════════
+//  SHARE MENU
+// ═══════════════════════════════════════════════════════════════
+function toggleShare() { document.getElementById("share-menu").classList.toggle("open"); }
+document.addEventListener("click", e => { if (!e.target.closest(".share-wrap")) document.getElementById("share-menu").classList.remove("open"); });
+
+// ═══════════════════════════════════════════════════════════════
+//  EXPORTS
+// ═══════════════════════════════════════════════════════════════
+function exportPNG() {
+  document.body.setAttribute("data-exporting","true");
+  html2canvas(document.getElementById("app"), { scale:2, backgroundColor:"#FAFAF7", logging:false, useCORS:true }).then(canvas => {
+    document.body.removeAttribute("data-exporting");
+    const a = document.createElement("a");
+    a.download = "madriguera-gantt-" + isoD(TODAY) + ".png";
+    a.href = canvas.toDataURL(); a.click();
+  });
+}
+function exportPDF() {
+  const { jsPDF } = window.jspdf;
+  document.body.setAttribute("data-exporting","true");
+  html2canvas(document.getElementById("app"), { scale:2, backgroundColor:"#FAFAF7", logging:false, useCORS:true }).then(canvas => {
+    document.body.removeAttribute("data-exporting");
+    const pdf = new jsPDF({ orientation:"landscape", unit:"mm", format:"a4" });
+    const W = pdf.internal.pageSize.getWidth();
+    const H = (canvas.height/canvas.width)*W;
+    pdf.addImage(canvas.toDataURL(), "PNG", 0, 0, W, Math.min(H, pdf.internal.pageSize.getHeight()));
+    pdf.save("madriguera-gantt-" + isoD(TODAY) + ".pdf");
+  });
+}
+function exportJSON() {
+  DATA.exportedAt = new Date().toISOString();
+  const a = document.createElement("a");
+  a.download = "madriguera-gantt-" + isoD(TODAY) + ".json";
+  a.href = URL.createObjectURL(new Blob([JSON.stringify(DATA,null,2)],{type:"application/json"}));
+  a.click();
+}
+function exportReadOnly() {
+  const html = `<!DOCTYPE html><html lang="en"><head><meta charset="UTF-8">
+<title>Madriguera — project schedule (view only)</title>
+<style>body{font-family:system-ui,sans-serif;padding:32px;background:#FAFAF7;color:#2C2C2A}
+h1{font-size:15px;font-weight:500;margin-bottom:4px}.sub{font-size:11px;color:#5F5E5A;margin-bottom:24px}
+table{border-collapse:collapse;width:100%}td,th{border:0.5px solid rgba(0,0,0,0.12);padding:8px 12px;font-size:12px;text-align:left}
+th{background:#F1EFE8;font-size:10px;text-transform:uppercase;letter-spacing:.05em;font-weight:400}
+.pill{display:inline-block;padding:1px 7px;border-radius:3px;font-size:10px}
+.active{background:rgba(29,158,117,.12);color:#0F6E56}.not-started{background:rgba(127,119,221,.12);color:#534AB7}
+.completed{background:#F1EFE8;color:#888780}.revision{background:rgba(229,165,68,.15);color:#C48A2A}.footer{margin-top:20px;font-size:10px;color:#888780}</style>
+</head><body>
+<div style="font-size:10px;color:#888780;letter-spacing:.08em;text-transform:uppercase;margin-bottom:4px">Madriguera</div>
+<h1>Project schedule — view only</h1>
+<div class="sub">Generated ${fmtDate(TODAY)}</div>
+<table><thead><tr><th>Project</th><th>Task</th><th>Phase</th><th>Start</th><th>End</th><th>Status</th><th>Rev.</th></tr></thead><tbody>
+${DATA.clients.flatMap(c => c.phases.flatMap(p => p.tasks.map(t =>
+  `<tr><td>${c.name}</td><td>${t.name}</td><td>${PHASE_COLORS[p.phaseType]?.label||p.name}</td><td>${fmtDate(t.start)}</td><td>${fmtDate(t.end)}</td><td><span class="pill ${t.status}">${t.status.replace("-"," ")}</span></td><td>${t.revisionsAllowed>0?t.revisionsUsed+"/"+t.revisionsAllowed:"—"}</td></tr>`
+))).join("")}
+</tbody></table>
+<div class="footer">Generated by Madriguera Gantt · view only</div>
+</body></html>`;
+  const a = document.createElement("a");
+  a.download = "madriguera-schedule-readonly-" + isoD(TODAY) + ".html";
+  a.href = URL.createObjectURL(new Blob([html],{type:"text/html"}));
+  a.click();
+  document.getElementById("share-menu").classList.remove("open");
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  MEMORY (auto-save to this browser)
+// ═══════════════════════════════════════════════════════════════
+// Records every edit (drag, rename, dates, revisions, notes, collapse,
+// filters, active tab) so reopening this file in the same browser restores
+// where you left off. To move edits to another machine or back them up,
+// use the JSON export. The original plan is always one click away via reset.
+
+let MEM_OK = false;        // is storage usable in this context?
+let memSaveTimer = null;
+
+function storageWorks() {
+  try {
+    const k = "__mad_test__";
+    localStorage.setItem(k, "1");
+    localStorage.removeItem(k);
+    return true;
+  } catch (e) { return false; }
+}
+
+function saveState() {
+  if (!HYDRATED || !MEM_OK) return;
+  try {
+    const payload = {
+      v: 1,
+      savedAt: new Date().toISOString(),
+      data: DATA,
+      ui: {
+        activeTab: STATE.activeTab,
+        collapsed: STATE.collapsed,
+        filters: STATE.filters,
+      },
+    };
+    localStorage.setItem(STORAGE_KEY, JSON.stringify(payload));
+    flashSaved();
+  } catch (e) {
+    // Storage full or blocked mid-session: stop claiming memory is on.
+    MEM_OK = false;
+    updateMemChip();
+  }
+}
+
+function loadState() {
+  if (!MEM_OK) return false;
+  let raw;
+  try { raw = localStorage.getItem(STORAGE_KEY); } catch (e) { return false; }
+  if (!raw) return false;
+  let saved;
+  try { saved = JSON.parse(raw); } catch (e) { return false; }
+  if (!saved || !saved.data || !Array.isArray(saved.data.clients)) return false;
+
+  // Restore DATA in place (DATA is const; mutate its fields).
+  DATA.schemaVersion = saved.data.schemaVersion || DATA.schemaVersion;
+  DATA.clients = saved.data.clients;
+
+  // Restore UI bits if present.
+  if (saved.ui) {
+    if (saved.ui.collapsed) STATE.collapsed = saved.ui.collapsed;
+    if (saved.ui.filters)   STATE.filters   = saved.ui.filters;
+    if (saved.ui.activeTab) STATE.activeTab = saved.ui.activeTab;
+  }
+  return true;
+}
+
+function revertToOriginal() {
+  const ok = confirm("Revert to the original plan? This clears every saved edit in this browser and can't be undone. Export JSON first if you want a backup.");
+  if (!ok) return;
+  // Restore the frozen baseline.
+  DATA.schemaVersion = BASELINE.schemaVersion;
+  DATA.clients = JSON.parse(JSON.stringify(BASELINE.clients));
+  STATE.collapsed = {};
+  STATE.selectedTaskId = null;
+  STATE.undoStack = [];
+  STATE.activeTab = "portfolio";
+  STATE.filters = { portfolio: { status: ["active","not-started","completed","revision"], search: "" } };
+  try { if (MEM_OK) localStorage.removeItem(STORAGE_KEY); } catch (e) {}
+  closeCtx();
+  buildTabs();
+  switchTab("portfolio");
+  renderPortfolio();
+  updateMemChip();
+}
+
+function flashSaved() {
+  const chip  = document.getElementById("mem-chip");
+  const label = document.getElementById("mem-label");
+  if (!chip || !label) return;
+  chip.classList.add("saving");
+  label.textContent = "saving…";
+  clearTimeout(memSaveTimer);
+  memSaveTimer = setTimeout(() => {
+    chip.classList.remove("saving");
+    label.textContent = "saved " + new Date().toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" });
+  }, 350);
+}
+
+function updateMemChip() {
+  const chip  = document.getElementById("mem-chip");
+  const label = document.getElementById("mem-label");
+  if (!chip || !label) return;
+  if (MEM_OK) {
+    chip.classList.remove("off");
+    chip.title = "Your edits are saved automatically in this browser";
+    label.textContent = "memory on";
+  } else {
+    chip.classList.add("off");
+    chip.title = "Memory is off here (the in-chat preview blocks storage). Download this file and open it locally to keep your edits.";
+    label.textContent = "memory off (preview)";
+  }
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  SAVE TO FILE (write edits into the file for sharing)
+// ═══════════════════════════════════════════════════════════════
+// Bakes the current schedule into a fresh copy of this HTML file. On Chrome
+// or Edge it writes back to the same file you picked (like Save in a document);
+// elsewhere it downloads a copy. Either way the saved file carries your edits,
+// so the team sees your latest when you share it.
+
+let fileHandle = null;
+
+function buildSavableHTML() {
+  const clone = document.documentElement.cloneNode(true);
+
+  // Strip rendered content so the saved file is clean (it rebuilds on open).
+  ["pf-inner", "portfolio-metrics", "pf-legend"].forEach(id => {
+    const el = clone.querySelector("#" + id);
+    if (el) el.innerHTML = "";
+  });
+  clone.querySelectorAll(".page").forEach(p => { if (p.id !== "page-portfolio") p.remove(); });
+  clone.querySelectorAll("#tabs-bar .tab[data-tab]").forEach(t => { if (t.dataset.tab !== "portfolio") t.remove(); });
+  const ctx = clone.querySelector("#ctx-panel"); if (ctx) ctx.classList.remove("open");
+  clone.removeAttribute("data-exporting");
+
+  // Swap the DATA literal for the current edited data.
+  const scripts = clone.querySelectorAll("script");
+  const appScript = [...scripts].find(s => s.textContent.includes("/*DATA_START*/"));
+  if (appScript) {
+    const fresh = "/*DATA_START*/\nconst DATA = " + JSON.stringify(DATA, null, 2) + ";\n/*DATA_END*/";
+    appScript.textContent = appScript.textContent.replace(/\/\*DATA_START\*\/[\s\S]*?\/\*DATA_END\*\//, fresh);
+  }
+  return "<!DOCTYPE html>\n" + clone.outerHTML;
+}
+
+async function saveToFile() {
+  const html = buildSavableHTML();
+  const name = "madriguera-team-gantt.html";
+
+  if (window.showSaveFilePicker) {
+    try {
+      if (!fileHandle) {
+        fileHandle = await window.showSaveFilePicker({
+          suggestedName: name,
+          types: [{ description: "HTML file", accept: { "text/html": [".html"] } }],
+        });
+      }
+      const writable = await fileHandle.createWritable();
+      await writable.write(html);
+      await writable.close();
+      flashSaveBtn("saved");
+      return;
+    } catch (e) {
+      if (e && e.name === "AbortError") return; // user cancelled the picker
+      // any other issue: fall through to a normal download
+    }
+  }
+
+  const a = document.createElement("a");
+  a.download = name;
+  a.href = URL.createObjectURL(new Blob([html], { type: "text/html" }));
+  a.click();
+  flashSaveBtn("downloaded");
+}
+
+function flashSaveBtn(msg) {
+  const btn = document.getElementById("save-btn");
+  if (!btn) return;
+  const prev = btn.innerHTML;
+  btn.innerHTML = '<i class="ti ti-check"></i> ' + msg;
+  setTimeout(() => { btn.innerHTML = prev; }, 1600);
+}
+
+// ═══════════════════════════════════════════════════════════════
+//  RENDER + BOOT
+// ═══════════════════════════════════════════════════════════════
+function render() {
+  renderPortfolio();
+  if (STATE.activeTab !== "portfolio") {
+    const c = DATA.clients.find(c => c.id === STATE.activeTab);
+    if (c) renderClientPage(c);
+  }
+  saveState();
+}
+
+document.addEventListener("DOMContentLoaded", () => {
+  MEM_OK = storageWorks();
+  loadState();              // restore saved edits before first paint
+  buildTabs();
+  if (STATE.activeTab !== "portfolio" && DATA.clients.some(c => c.id === STATE.activeTab)) {
+    switchTab(STATE.activeTab);
+  }
+  renderPortfolio();
+  HYDRATED = true;          // saving allowed from here on
+  updateMemChip();
+  window.addEventListener("resize", render);
+});
+</script>
+</body>
+</html>
